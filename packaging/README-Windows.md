@@ -61,21 +61,17 @@ dist\CampusClear\
 
 ### 首次登录（重要）
 
-程序**不设默认弱口令**。首次启动会随机生成管理员密码，同时落在两个地方：
+程序**不设默认弱口令**，也**不再自动生成密码**。管理员账号只在显式设置了
+`CAMPUSCLEAR_BOOTSTRAP_PASSWORD` 环境变量时创建（用户名 `admin`）：
 
-1. 启动时弹出的**控制台窗口**里；
-2. 文件 **`%LOCALAPPDATA%\CampusClear\初始密码.txt`**（用户名 `admin`）。
+```bat
+set CAMPUSCLEAR_BOOTSTRAP_PASSWORD=<你的口令>
+CampusClear.exe
+```
 
-之所以多写一份文件：库里存的是 Argon2 哈希，**不可逆**，密码丢了只能删库重来。
-登录后在管理面板改掉密码，然后删除该文件即可。
-
-> 批量部署时别让每台机器随机生成——统一设置：
-> ```bat
-> set CAMPUSCLEAR_BOOTSTRAP_PASSWORD=<你的口令>
-> CampusClear.exe
-> ```
-> 设了这个环境变量后，程序不会写密码文件。
-> 首次登录后同样建议尽快改掉。
+没设置该变量就启动：程序会跳过建号并在日志里提醒，补设后重启一次即可。
+库里存的是 Argon2 哈希（**不可逆**），所以部署者必须自己记住设置的口令；
+首次登录后建议在管理面板改成自己常用密码。
 
 ---
 
@@ -141,7 +137,7 @@ CampusClear.exe
 | `CAMPUSCLEAR_FFMPEG` | 自动探测 | 指定 ffmpeg 路径，覆盖内置那份 |
 | `CAMPUSCLEAR_MODELS_DIR` | exe 旁 `models` | 权重目录 |
 | `CAMPUSCLEAR_DATA_DIR` | `%LOCALAPPDATA%\CampusClear` | 数据目录 |
-| `CAMPUSCLEAR_BOOTSTRAP_PASSWORD` | 随机 | 首次启动的 admin 密码，**生产环境务必设** |
+| `CAMPUSCLEAR_BOOTSTRAP_PASSWORD` | （不设不建号） | 首次启动用于创建 admin 账号的密码，**生产环境务必设** |
 
 ### 增强开关与算力
 
@@ -223,8 +219,8 @@ PyInstaller 打包的程序被误报属于常见现象。给 `dist\CampusClear\`
 `tools\prepare_ffmpeg.py` 会实际跑一次 `-version` 来提前暴露这种情况。
 
 **忘了管理员密码 / 登不进去**
-看 `%LOCALAPPDATA%\CampusClear\初始密码.txt`（用户名 `admin`）。
-如果那个文件已经被删、密码也改了却又忘了，只能删掉
+密码不再有文件兜底（Argon2 哈希不可逆）。如果部署后忘了
+`CAMPUSCLEAR_BOOTSTRAP_PASSWORD` 设的口令、密码也改了却又忘了，只能删掉
 `%LOCALAPPDATA%\CampusClear\campusclear.db` 让程序重建账号——**通道配置和
 快照记录会一并丢失**，所以别在正式投用后才删。
 

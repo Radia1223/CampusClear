@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 import logging
-import secrets
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -67,24 +66,22 @@ def configure_logging(log_dir: Path, level: str = "INFO") -> None:
 
 
 def _seed_admin(settings, store: CameraStore) -> None:
-    """首次启动创建管理员账号。"""
+    """首次启动创建管理员账号（仅在显式设置 ``CAMPUSCLEAR_BOOTSTRAP_PASSWORD`` 时）。
+
+    不再随机生成初始密码：密码由部署者通过环境变量提供，没设就不建账号，
+    避免把随机口令落盘或只在控制台打印一次导致无法找回。
+    """
     if store.list_users():
         return
     password = settings.bootstrap_password
-    generated = False
     if not password:
-        # 不设默认弱口令。随机生成并打印，强制首次登录后修改。
-        password = secrets.token_urlsafe(12)
-        generated = True
+        logger.warning(
+            "未设置 CAMPUSCLEAR_BOOTSTRAP_PASSWORD，跳过创建管理员账号；"
+            "请设置该环境变量后重启（如 set CAMPUSCLEAR_BOOTSTRAP_PASSWORD=你的密码）。"
+        )
+        return
     store.create_user(settings.bootstrap_admin, hash_password(password), role="admin")
-    if generated:
-        logger.warning("=" * 68)
-        logger.warning("已创建初始管理员账号：%s", settings.bootstrap_admin)
-        logger.warning("初始密码：%s", password)
-        logger.warning("请在首次登录后立即修改密码（管理面板 → 修改密码）。")
-        logger.warning("=" * 68)
-    else:
-        logger.info("已按环境变量创建管理员账号：%s", settings.bootstrap_admin)
+    logger.info("已按环境变量创建管理员账号：%s", settings.bootstrap_admin)
 
 
 @asynccontextmanager
