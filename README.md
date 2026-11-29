@@ -11,6 +11,17 @@
 
 当前版本 `0.9.0`。
 
+## 仓库关系说明
+
+本项目有两个 GitHub 仓库，内容同源：
+
+- **[Logic922/CampusClear](https://github.com/Logic922/CampusClear)**：**主开发仓库**，包含完整、连续的开发提交历史（本 README 中的 `git clone` 地址即指向此处）。推荐的取代码方式：
+  ```bash
+  git clone https://github.com/Logic922/CampusClear.git
+  cd CampusClear
+  ```
+- **Radia1223/CampusClear**（本仓库）：内容快照仓库，与主仓库代码**完全一致**（仅主仓库多出一组与主体功能无关的 `tools/print/` 打印小工具）。两个仓库由同一作者维护，**不存在分叉或竞争关系**。
+
 ---
 
 ## 主要能力
