@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import argparse
 import os
+import secrets
 import socket
+import sqlite3
 import sys
 import threading
 import time
@@ -56,6 +58,84 @@ def _pick_models_dir(data_dir: Path) -> Path:
         if candidate.is_dir() and any(candidate.glob("*.onnx")):
             return candidate.resolve()
     return data_dir / "models"
+
+
+PASSWORD_FILENAME = "初始密码.txt"
+
+
+def _admin_exists(db_path: Path) -> bool:
+    """库里是否**已经建过管理员账号**。
+
+    为什么不用「库文件是否存在」来判断首次运行：这两个条件不是一回事。
+    库文件可能已经建好但账号还没建（进程恰好在 ``_seed_admin`` 之前被杀），
+    这时必须写密码文件；而反过来，只要账号已存在就绝不能写——那会给出一个
+    根本登不上的密码，比没有文件更容易误导人。
+
+    读失败（库损坏、被另一个实例锁住）时保守返回 True：宁可不写文件，
+    也不要覆盖掉用户可能已经自己设过的那份密码。
+    """
+    if not db_path.is_file():
+        return False
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        try:
+            has_table = con.execute(
+                "select count(*) from sqlite_master where type='table' and name='users'"
+            ).fetchone()
+            if not has_table or not has_table[0]:
+                return False
+            return bool(con.execute("select count(*) from users").fetchone()[0])
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return True
+
+
+def _ensure_bootstrap_password(data_dir: Path) -> Path | None:
+    """保证首次启动有一个**可找回**的初始管理员密码，返回密码文件路径。
+
+    这里解决的是一个很实际的坑：数据库里存的是 Argon2 哈希（不可逆），
+    初始密码由 main._seed_admin 随机生成、只在控制台打印一次。用户双击启动后
+    随手关掉那个黑色控制台窗口，就再也进不去了——唯一出路是删库重来。
+
+    所以把首次生成的密码额外落一份到数据目录：
+    - 控制台仍会打印（保持原有提醒效果）；
+    - 文件是兜底，登录后在管理面板改密码，然后删掉它即可。
+
+    两种情况下完全不干预：
+    1. 用户显式设了 ``CAMPUSCLEAR_BOOTSTRAP_PASSWORD``；
+    2. 库里已有管理员账号（``_admin_exists``）—— 再写文件只会给出一个假密码。
+    """
+    if os.environ.get("CAMPUSCLEAR_BOOTSTRAP_PASSWORD"):
+        return None
+    if _admin_exists(data_dir / "campusclear.db"):
+        return None
+
+    marker = data_dir / PASSWORD_FILENAME
+    if marker.is_file():
+        # 库那边没账号但密码文件在（例如用户删库重来、或上次启动中途失败）：
+        # 沿用文件里的密码，免得用户手上那份记录突然失效。
+        for line in marker.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("密码:"):
+                password = line.split(":", 1)[1].strip()
+                if password:
+                    os.environ["CAMPUSCLEAR_BOOTSTRAP_PASSWORD"] = password
+                    return marker
+        # 文件被改坏了：重写，免得拿一个空密码去建账号
+        marker.unlink(missing_ok=True)
+
+    password = secrets.token_urlsafe(12)
+    os.environ["CAMPUSCLEAR_BOOTSTRAP_PASSWORD"] = password
+    marker.write_text(
+        "明眸客户端 · 初始管理员账号\n"
+        + "=" * 34 + "\n"
+        "用户名: admin\n"
+        f"密码: {password}\n"
+        "\n"
+        "首次登录后请在管理面板修改密码，然后删除本文件。\n",
+        encoding="utf-8",
+    )
+    return marker
 
 
 def _port_free(host: str, port: int) -> bool:
@@ -202,6 +282,11 @@ def main(argv: list[str] | None = None) -> int:
         print(url)
         return 0
 
+    # 初始密码要在启动服务之前定下来：config 惰性读取环境变量，而 _seed_admin
+    # 会在 lifespan 启动时立刻拿它建账号。放在 url_only 之后是为了不产生副作用
+    # ——调试开关不该往用户数据目录里写文件。
+    password_file = _ensure_bootstrap_password(data_dir)
+
     import uvicorn
 
     try:
@@ -233,6 +318,14 @@ def main(argv: list[str] | None = None) -> int:
     if view_ports:
         print(f"多端口观看： {', '.join(str(p) for p in view_ports)}"
               f"（浏览器并发名额 ~6×{len(view_ports) + 1}）")
+    if password_file is not None:
+        print()
+        print("=" * 62)
+        print(" 首次启动，已生成初始管理员账号（用户名 admin）")
+        print(f" 初始密码同时保存在： {password_file}")
+        print(" 登录后请在管理面板修改密码，然后删除该文件。")
+        print("=" * 62)
+
     if args.no_window:
         thread.join()
         return 0
